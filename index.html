@@ -563,6 +563,7 @@ textarea:focus{outline:none;border-color:var(--accent);background:var(--surface)
           <option value="limpieza">Limpieza / desinfección</option>
           <option value="encendido">Al encender</option>
           <option value="bomba">Bomba de sangre / sustituto</option>
+          <option value="t1">Autotest T1 (al iniciar)</option>
         </select>
       </div>
       <div class="db-count" id="errCount"></div>
@@ -1697,15 +1698,26 @@ function deleteNote(faultId) {
 const CAT_CLASS={'Conductividad':'cat-cond','Presiones':'cat-pres','Temperatura':'cat-temp','Alarma':'cat-alarm','Mecánico':'cat-mec','UF/Balanza':'cat-uf','Mi experiencia':'cat-custom'};
 const URG_CLASS={alta:'urg-alta',media:'urg-media',baja:'urg-baja'};
 
+// Normaliza (sin acentos, minúsculas) y exige que TODAS las palabras de la
+// búsqueda (de 2+ letras) estén presentes en el texto, en cualquier orden —
+// así "presión positiva a 20" encuentra algo con "positiva" y "20" aunque
+// esa frase exacta nunca aparezca tal cual.
+function normTxt(s){ return (s||'').toString().normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); }
+function matchesQuery(haystack, query){
+  const h=normTxt(haystack);
+  const tokens=normTxt(query).split(/\s+/).filter(t=>t.length>=2);
+  if(!tokens.length) return true;
+  return tokens.every(t=>h.includes(t));
+}
 function renderDB() {
-  const q=document.getElementById('dbSearch').value.toLowerCase();
+  const q=document.getElementById('dbSearch').value;
   const cat=document.getElementById('dbCat').value;
   const allFaults=[...FAULTS,...customFaults];
   const filtered=allFaults.filter(f=>{
     if(cat==='Mi experiencia') return f.isCustom;
     if(cat&&f.cat!==cat) return false;
     if(!q) return true;
-    return (f.titulo+f.sintomas+f.keywords+(f.causas||[]).join(' ')).toLowerCase().includes(q);
+    return matchesQuery(f.titulo+' '+f.sintomas+' '+f.keywords+' '+(f.causas||[]).join(' '), q);
   });
   document.getElementById('dbCount').textContent=`${filtered.length} fallas — ${customFaults.length} de tu experiencia`;
   if(!filtered.length){document.getElementById('dbList').innerHTML='<div class="no-results">Sin resultados.<br>Probá con otros términos.</div>';return;}
@@ -1775,7 +1787,8 @@ const ERR_CAT_INFO = {
   online:{label:'Módulo ONLINE', src:'Manual Técnico 4008, cap. 1.1.6, pág. 1-77'},
   limpieza:{label:'Limpieza / desinfección', src:'Manual Técnico 4008, cap. 1.1.4, pág. 1-53 a 1-69'},
   encendido:{label:'Al encender', src:'Manual Técnico 4008, cap. 1.1.5, pág. 1-70'},
-  bomba:{label:'Bomba de sangre / sustituto', src:'Manual Técnico 4008, cap. 1.2.1 (pág. 1-78) y Manual 4008 HDF, cap. 1.4 (pág. 1-13)'}
+  bomba:{label:'Bomba de sangre / sustituto', src:'Manual Técnico 4008, cap. 1.2.1 (pág. 1-78) y Manual 4008 HDF, cap. 1.4 (pág. 1-13)'},
+  t1:{label:'Autotest T1 (al iniciar)', src:'Manual Técnico 4008, cap. 1.1.3, pág. 1-28 a 1-52'}
 };
 const OFFICIAL_ERRORS = [
 {cat:'dialisis',code:'Voltage Failure',desc:'Las tensiones de 24V/12V están fuera de rango (24V: >26V o <22.5V; 12V: >15V o <10.5V). El sistema entra en estado seguro y debe apagarse/encenderse.',fix:'Revisar la fuente de alimentación. Si está OK, medir en placa LP 633: +12V en X633R/A,C31 y +24V en X633L/B20.'},
@@ -1938,16 +1951,152 @@ const OFFICIAL_ERRORS = [
 {cat:'bomba',code:'E.09',desc:'Error durante la conversión A-D.'},
 {cat:'bomba',code:'E.12',desc:'Error de monitoreo rotativo (sensor Hall).'},
 {cat:'bomba',code:'E.13 / E.14',desc:'Error de monitoreo respecto a las resistencias sensoras de corriente.'},
-{cat:'bomba',code:'E.15',desc:'Error de monitoreo de velocidad.'}
+{cat:'bomba',code:'E.15',desc:'Error de monitoreo de velocidad.'},
+{cat:'t1',code:'F01 Bloodleak',desc:'Canal de blood leak y de dimness no están en condición libre de alarma durante el T1 test.',fix:'Canal de dimness contaminado (precipitado de calcio, etc.); revisar acoples BLL (X637A/18→X633L/B10, debe ser <3V) y BLL_DIM (X637A/21→X633L/B11, debe ser 1.5-8V); verificar calibración de DAC_BLL o DAC_DIM.'},
+{cat:'t1',code:'F02 Bloodleak',desc:'No se reconoce la alarma de blood leak/dimness durante el detuning de test.',fix:'Acoples BLL y BLL_DIM fuera de tolerancia; detuning BLL_DET defectuoso; calibración de DAC_BLL/DAC_DIM; calibración de dimness (potenciómetro BR6).'},
+{cat:'t1',code:'F03 Bloodleak',desc:'Tras el detuning de test, el canal de blood leak y dimness no vuelven a estado libre de alarma.',fix:'Canal de dimness contaminado; acople BLL o BLL_DIM fuera de rango; calibración de DAC_BLL/DAC_DIM.'},
+{cat:'t1',code:'F95 Bloodleak',desc:'Error de sistema.'},
+{cat:'t1',code:'F01 Temperature',desc:'El rango de medición de temperatura no está configurado en modo hemodiálisis.',fix:'Revisar línea de control HOTRINSE y su acople — ambas deberían dar 0V.'},
+{cat:'t1',code:'F02 Temperature',desc:'La temperatura real es menor a 35.0°C (tiempo de test >15 min).',fix:'Calibrar la temperatura; revisar la resistencia calefactora; acople T_DIAL1 con voltaje trabado.'},
+{cat:'t1',code:'F03 Temperature',desc:'La temperatura real es mayor a 39.0°C (tiempo de test >15 min).',fix:'Calibrar la temperatura; sensor regulador NTC-2 defectuoso; acople T_DIAL1 con voltaje trabado.'},
+{cat:'t1',code:'F04 Temperature',desc:'La temperatura no se estabiliza dentro de los 15 minutos.',fix:'Acople T_DIAL1 cambia constantemente (>0.3°C/15 seg) — posible sensor o calefactor inestable.'},
+{cat:'t1',code:'F05 Temperature',desc:'El detuning en dirección positiva no supera los 3°C (10 seg).',fix:'Cambio de voltaje insuficiente en el acople T_DIAL1, o detuning T_DETADJ insuficiente.'},
+{cat:'t1',code:'F06 Temperature',desc:'El sensor monitor indica un valor constante.',fix:'NTC-3 defectuoso.'},
+{cat:'t1',code:'F07 Temperature',desc:'Falta la liberación del test (tiempo máximo de test: 10 min).',fix:'Problema de tiempo de ejecución (software).'},
+{cat:'t1',code:'F08 Temperature',desc:'CPU1 no transmitió un mensaje de estado Bibag en 3 seg.',fix:'Problema de tiempo de ejecución (software).'},
+{cat:'t1',code:'F09 Temperature',desc:'El detuning de NTC_BIB (Bibag) no supera 1°C.',fix:'Acople NTC_BIB con cambio de voltaje insuficiente; detuning BIBAG_TE insuficiente.'},
+{cat:'t1',code:'F10 Temperature',desc:'La temperatura Bibag está fuera del rango de medición (15 a 45°C).',fix:'Revisar acople NTC_BIB en la placa LP 633.'},
+{cat:'t1',code:'F95 Temperature',desc:'Error de sistema.'},
+{cat:'t1',code:'F01 neg. Pressure',desc:'En la fase de arranque se desarrolló una presión negativa mayor a 450 mmHg (tiempo máx. de test 120 seg).',fix:'Sistema hidráulico contaminado, o la bomba de separación de aire arrancó sola.'},
+{cat:'t1',code:'F02 neg. Pressure',desc:'No se pudo fijar la presión de dializado al valor de test (-300 a -450 mmHg) en 120 seg.',fix:'Fuga en el sistema hidráulico; bomba UF defectuosa; si se saltó el test del filtro HDF, clampear el filtro HDF.'},
+{cat:'t1',code:'F03 neg. Pressure',desc:'No se pudo fijar correctamente el punto de trabajo (116 dígitos) del amplificador diferencial (tiempo máx. 120 seg).',fix:'Variaciones de presión muy grandes; D-A converter o amplificador operacional en LP 632 defectuoso; acople P_DIAL defectuoso; falta señal CI.'},
+{cat:'t1',code:'F04 neg. Pressure',desc:'No se pudo completar la medición de presión (tiempo máx. 120 seg).',fix:'D-A converter (IC11) o amplificador operacional (IC1/IC3) en LP 632 defectuoso; acople P_DIAL defectuoso.'},
+{cat:'t1',code:'F05 neg. Pressure',desc:'La bomba de separación de aire arrancó durante la fase de medición.',fix:'Acople ACKN_ASP en 0V faltante; ASP interrumpida eléctricamente.'},
+{cat:'t1',code:'F06 neg. Pressure',desc:'No se pasó el test de sostenimiento de presión negativa — la caída de presión de dializado supera ±40 mmHg.',fix:'Fuga en el sistema hidráulico.'},
+{cat:'t1',code:'F07 neg. Pressure',desc:'No se reconocieron pulsos de ascenso de corriente (mín. 2 veces).',fix:'Faltan pulsos de 5V de la cámara de balance (CI).'},
+{cat:'t1',code:'F95 neg. Pressure',desc:'Error de sistema. En sistemas con opción HDF, este test se realiza solo internamente (V24, V24B cerradas y V26 abierta).'},
+{cat:'t1',code:'F01 pos. Pressure',desc:'No se completó el programa obligatorio de llenado de CPU1 (10 seg).',fix:'La electroválvula V43 no está cerrada.'},
+{cat:'t1',code:'F24 pos. Pressure',desc:'Error de válvula V24.',fix:'Acople V24 sin los 24V esperados.'},
+{cat:'t1',code:'F25 pos. Pressure',desc:'No hay aumento de presión mayor a 150 mmHg tras la conmutación de válvulas.',fix:'Señales de control de V24 y V24B confundidas entre sí; fuga en el sistema externo (interlock del shunt, líneas de dializado); si se saltó el test del filtro HDF, clampear el filtro HDF.'},
+{cat:'t1',code:'F26 pos. Pressure',desc:'No hay compensación de presión tras abrir V43 (-125 a 55 mmHg).',fix:'V24 trabada (mecánicamente abierta); V43 no abre; V26 con fuga.'},
+{cat:'t1',code:'F27 pos. Pressure',desc:'No hay compensación de presión tras abrir V43 (-125 a 55 mmHg).',fix:'V24 trabada (mecánicamente abierta); V43 no abre; válvula de retentato V189 con fuga.'},
+{cat:'t1',code:'F02 pos. Pressure',desc:'No se puede medir la presión de carga vía la electroválvula V26 en el sistema hidráulico (P-Dial <600 mmHg, 15 seg).',fix:'Válvula V26 mecánicamente trabada cerrada; válvula V43 mecánicamente trabada abierta.'},
+{cat:'t1',code:'F03 pos. Pressure',desc:'No se puede desairear el sistema hidráulico vía V43; no se alcanza el punto cero de -125 a 55 mmHg (15 seg).',fix:'V26 mecánicamente trabada abierta; V43 mecánicamente trabada cerrada; punto cero fuera del rango -125 a 55 mmHg.'},
+{cat:'t1',code:'F04 pos. Pressure',desc:'No se puede fijar el primer punto de trabajo (220 dígitos) del amplificador diferencial.',fix:'Variaciones de presión muy grandes; D-A converter o amplificador operacional en LP 632 defectuoso; acople P_DIAL defectuoso.'},
+{cat:'t1',code:'F05 pos. Pressure',desc:'El detuning de test resulta en un cambio del rango de medición mayor a 95 mmHg (60 seg).',fix:'Amplificador operacional (IC2) en LP 632 defectuoso; cambio de voltaje muy grande en acople P_DIAL; detuning P_DETADJ defectuoso; válvula de cámara de balance V36 o V38 (válvula de agua residual) con fuga.'},
+{cat:'t1',code:'F06 pos. Pressure',desc:'El detuning de test resulta en un cambio del rango de medición menor a 85 mmHg (60 seg).',fix:'D-A converter (IC11) defectuoso; cambio de voltaje insuficiente en acople P_DIAL; detuning P_DETADJ defectuoso; V26 con fuga.'},
+{cat:'t1',code:'F07 pos. Pressure',desc:'Tras el detuning hay una diferencia (P.diff >±9 mmHg) entre la pantalla y el amplificador diferencial.',fix:'Divisor de voltaje R23/R9 o amplificador operacional IC2 defectuoso; IC1/IC3 defectuoso; válvula V36 o V38 con fuga.'},
+{cat:'t1',code:'F08 pos. Pressure',desc:'El detuning de test resulta en un cambio del rango de medición mayor a 400 mmHg (20 seg).',fix:'Amplificador operacional (IC2) defectuoso; cambio de voltaje muy grande en P_DIAL; detuning P_DETADJ defectuoso.'},
+{cat:'t1',code:'F09 pos. Pressure',desc:'El detuning de test resulta en un cambio del rango de medición menor a 350 mmHg (20 seg).',fix:'D-A converter (IC11) defectuoso; cambio de voltaje insuficiente en P_DIAL; detuning DIAL_DET_ADJ defectuoso.'},
+{cat:'t1',code:'F10 pos. Pressure',desc:'No se puede fijar correctamente el segundo punto de trabajo (116 dígitos) del amplificador diferencial.',fix:'D-A converter (IC11) o IC1/IC3 en LP 632 defectuoso.'},
+{cat:'t1',code:'F11 pos. Pressure',desc:'Cambio en la presión de dializado tras cerrar V43 (punto cero de -20 a +80 mmHg en 15 seg).',fix:'Electroválvula V24B no está cerrada; válvula de cámara de balance V36 o V38 con fuga.'},
+{cat:'t1',code:'F12 pos. Pressure',desc:'No se puede medir la presión de carga vía V24/V24B en el sistema hidráulico (P-Dial <600 mmHg, 15 seg).',fix:'Válvula V24 o V24B mecánicamente trabada cerrada.'},
+{cat:'t1',code:'F13 pos. Pressure',desc:'No se puede desairear el sistema hidráulico vía V43 (P-Dial ≠ -125 a 55 mmHg, 20 seg).',fix:'Válvula V24 no está cerrada; V43 no abre ni eléctrica ni mecánicamente.'},
+{cat:'t1',code:'F14 pos. Pressure',desc:'Cambio de punto cero tras cerrar V43 (estándar: P-Dial ≠ -125 a 55 mmHg; opción HDF: ≠ -125 a 60 mmHg).',fix:'Válvula V24 no está cerrada.'},
+{cat:'t1',code:'F15 pos. Pressure',desc:'La presión de carga está por debajo de 780 mmHg ±30 mmHg (10 seg).',fix:'Presión de carga demasiado baja — revisar suministro de agua/presión de red.'},
+{cat:'t1',code:'F16 pos. Pressure',desc:'Durante la fase de arranque, la presión cayó por debajo de 620 mmHg (tolerancia ±30 mmHg, tiempo máx. 120 seg).',fix:'Fuga mayor en el sistema hidráulico; resorte de la bomba UF defectuoso; presión de carga demasiado baja; la bomba de separación de aire no ocluye; válvula de alivio (78) o V43 con fuga.'},
+{cat:'t1',code:'F17 pos. Pressure',desc:'Durante la fase de arranque no se pudo reducir la presión de dializado por debajo de 760 mmHg (tolerancia ±30 mmHg, 120 seg).',fix:'Presión de carga demasiado alta; bomba UF defectuosa.'},
+{cat:'t1',code:'F18 pos. Pressure',desc:'No se puede fijar correctamente el punto de trabajo (116 dígitos) del amplificador diferencial (120 seg).',fix:'Variaciones de presión en el sistema demasiado grandes.'},
+{cat:'t1',code:'F19 pos. Pressure',desc:'No se pudo completar la medición de presión (tiempo máx. 120 seg).',fix:'D-A converter (IC11) defectuoso; acople P_DIAL defectuoso.'},
+{cat:'t1',code:'F20 pos. Pressure',desc:'No se pasó el test de sostenimiento de presión positiva. Con el flujo apagado, se detectó una caída de presión mayor a ±80 mmHg/min en el sistema hidráulico.',fix:'Fuga en el sistema hidráulico; resorte de la bomba UF defectuoso; la bomba de separación de aire (ASP) no ocluye; válvula de alivio con fuga; V84 con fuga.'},
+{cat:'t1',code:'F21 pos. Pressure',desc:'No se puede fijar la presión de dializado a un valor entre 460 y 760 mmHg ±30 mmHg (10 seg).',fix:'Intercambiador de calor defectuoso; problema en el sistema hidráulico.'},
+{cat:'t1',code:'F22 pos. Pressure',desc:'La bomba de separación de aire no corre durante la fase de test (2 seg).',fix:'Línea de control AIR_SEP+ o AIR_SEP- sin la tensión esperada; acople ACKN_ASP sin los 12V esperados.'},
+{cat:'t1',code:'F23 pos. Pressure',desc:'Caída de presión en el sistema hidráulico durante la fase de medición (8 seg), cambio mayor a +4 o -8 dígitos.',fix:'Fuga en el segmento de bomba de la ASP; fuga en el intercambiador de calor; acople P_DIAL con cambio de voltaje muy grande.'},
+{cat:'t1',code:'F28 pos. Pressure',desc:'Test funcional de la ASP (marcha y entrega).',fix:'Segmento de línea de la ASP ocluido; segmento insertado al revés (verificar sentido de entrega); ASP no corre (eléctrica o mecánicamente); V87 trabada cerrada.'},
+{cat:'t1',code:'F95 pos. Pressure',desc:'Error de sistema.'},
+{cat:'t1',code:'F01 UF-Function',desc:'La pausa entre golpes de la bomba UF1 fue menor a 220 ms. No se asegura la entrega correcta de volumen por retorno muy corto.',fix:'CPU1 pidió un caudal de bomba demasiado alto.'},
+{cat:'t1',code:'F02 UF-Function',desc:'El tiempo de pulso de la bomba UF1 es menor a 180 ms.',fix:'Monoflop en LP 634 defectuoso (IC42/R82/C47).'},
+{cat:'t1',code:'F03 UF-Function',desc:'El tiempo de pulso de la bomba UF1 es mayor a 500 ms (caudal máx. 5000 ml/h no es posible).',fix:'Monoflop en LP 634 defectuoso (IC42/R82/C47).'},
+{cat:'t1',code:'F04 UF-Function',desc:'Sin actividad de la bomba UF1 durante el test (5 seg).',fix:'Acople UF_P1 sin pulsos LOW; línea de control UF_P1 sin pulsos LOW.'},
+{cat:'t1',code:'F05 UF-Function',desc:'La bomba UF1 no puede ser detenida por CPU2.',fix:'Línea de control UF_P_EN sin los 5V esperados; entrada de reset en IC42/pin 3 de LP 634 defectuosa.'},
+{cat:'t1',code:'F06 UF-Function',desc:'El acople de la bomba UF de CPU1 es defectuoso.',fix:'Acople UF_P1 sin pulsos LOW hacia X622L/C14.'},
+{cat:'t1',code:'F07 UF-Function',desc:'El cambio de presión tras un golpe es menor a 20 mmHg.',fix:'Bomba UF1 mecánicamente defectuosa; línea de control UF_P1_CTL sin pulso LOW.'},
+{cat:'t1',code:'F09 UF-Function',desc:'La presión de dializado está fuera del rango de medición (15 seg).',fix:'Transductor de presión UF defectuoso; D/A converter (IC11) o amplificador operacional (IC1/IC3) en LP 632 defectuoso.'},
+{cat:'t1',code:'F11 UF-Function',desc:'La pausa entre golpes de la bomba UF2 fue menor a 220 ms.',fix:'CPU1 pidió un caudal de bomba demasiado alto.'},
+{cat:'t1',code:'F12 UF-Function',desc:'El tiempo de pulso de la bomba UF2 es menor a 180 ms.',fix:'Monoflop en LP 634 defectuoso (IC42/R65/C45).'},
+{cat:'t1',code:'F13 UF-Function',desc:'El tiempo de pulso de la bomba UF2 es mayor a 500 ms (caudal máx. 5000 ml/h no es posible).',fix:'Monoflop en LP 634 defectuoso (IC42/R65/C45).'},
+{cat:'t1',code:'F14 UF-Function',desc:'Sin actividad de la bomba UF2 durante el test (4 seg).',fix:'Acople UF_P2 o línea de control UF_P2 sin pulsos LOW.'},
+{cat:'t1',code:'F15 UF-Function',desc:'La bomba UF2 no puede ser detenida por CPU2.',fix:'Línea de control UF_P_EN sin los 5V; entrada de reset en IC42/pin 13 de LP 634 defectuosa.'},
+{cat:'t1',code:'F16 UF-Function',desc:'El acople de la bomba UF de CPU1 es defectuoso.',fix:'Acople UF_P2 sin pulsos LOW hacia X633L/C23.'},
+{cat:'t1',code:'F17 UF-Function',desc:'El cambio de presión tras un golpe de la bomba UF2 es menor a 20 mmHg.',fix:'Bomba UF2 mecánicamente defectuosa; línea de control UF_P2_CTL sin pulso HIGH.'},
+{cat:'t1',code:'F20 UF-Function',desc:'La diferencia de volumen entre la bomba UF1 y UF2 es mayor al 25% (rango de tolerancia 15% a 35%).',fix:'El volumen de golpe de la bomba UF1 o UF2 está mal ajustado.'},
+{cat:'t1',code:'F95 UF-Function',desc:'Error de sistema.'},
+{cat:'t1',code:'F01 Conductivity',desc:'La conductividad no se mantiene dentro de los límites de escala o no se estabiliza en 10 minutos (±0.1 mS/10 seg).',fix:'Concentrado no conectado; acople COND_SIG fuera del rango de medición o inestable.'},
+{cat:'t1',code:'F02 Conductivity',desc:'El detuning en dirección positiva no supera 0.5 mS (10 seg).',fix:'Acople COND_SIG insuficiente; detuning COND_DET insuficiente.'},
+{cat:'t1',code:'F03 Conductivity',desc:'El detuning en dirección negativa no supera 0.5 mS (10 seg).',fix:'Acople COND_SIG insuficiente; detuning COND_DET insuficiente.'},
+{cat:'t1',code:'F04 Conductivity',desc:'La célula de conductividad indica un valor constante.',fix:'Célula CD defectuosa.'},
+{cat:'t1',code:'F05 Conductivity',desc:'CPU1 no transmitió un mensaje de estado Bibag en 3 seg.',fix:'Problema de tiempo de ejecución (software).'},
+{cat:'t1',code:'F08 Conductivity',desc:'CPU1 no logra aumentar el punto de trabajo (con conductividad <40 mS/cm sin compensar) para la conductividad Bibag en más de 5 dígitos.',fix:'Detuning HOT_RINSE no da 12V; P.C.B. LP 633 T2 o IC26 defectuoso.'},
+{cat:'t1',code:'F06 Conductivity',desc:'El detuning de CD Bibag no supera 1 mS/cm.',fix:'Acople COND_SIGNAL3 con cambio de voltaje insuficiente hacia MP TP3 en LP 633; detuning COND_DET insuficiente.'},
+{cat:'t1',code:'F07 Conductivity',desc:'La pantalla de CD Bibag está fuera del rango de medición.',fix:'Acople COND_SIGNAL3 fuera de rango; conductividad fuera del rango esperado por concentrado equivocado en el puerto de bicarbonato o temperatura demasiado baja.'},
+{cat:'t1',code:'F95 Conductivity',desc:'Error de sistema.'},
+{cat:'t1',code:'F02 Diasafe',desc:'La cámara de balance no fue detenida por CPU1 (24 seg).',fix:'Falta el mensaje por interfaz serie de CPU1 a CPU2; falta el pulso de ascenso de corriente (CI).'},
+{cat:'t1',code:'F04 Diasafe',desc:'CPU1 no completó una conmutación de cámara de balance en 20 seg (¿30 ml de fluido no removidos?).',fix:'Falta el mensaje serie CPU1→CPU2; falta el pulso de ascenso de corriente (CI).'},
+{cat:'t1',code:'F06 Diasafe',desc:'Durante la fase de generación de presión, se desarrolló una presión negativa menor a -450 mmHg (24 seg).',fix:'Válvula Diasafe no abre; línea de control V_DSAFE sin los 0V esperados.'},
+{cat:'t1',code:'F07 Diasafe',desc:'Tras remover el volumen máximo de 145 ml +30 ml, no se generó la presión negativa esperada de -300 a -450 mmHg.',fix:'Fuga mayor en la membrana o carcasa del filtro Diasafe; fuga mayor en los o-rings del portafiltro/acoples; V26 eléctrica o mecánicamente no cerrada.'},
+{cat:'t1',code:'F08 Diasafe',desc:'Se desarrolló una presión de test negativa mayor a -300 mmHg antes de alcanzar la remoción mínima de 145 ml -30 ml.',fix:'Filtro Diasafe contaminado; no desaireado correctamente al iniciar el test; V112 eléctrica o mecánicamente no abierta.'},
+{cat:'t1',code:'F09 Diasafe',desc:'No se puede fijar el punto cero para la medición de presión. Se superó el tiempo máximo de test (5 min).',fix:'Fuga en la membrana/carcasa del filtro Diasafe; fuga en los o-rings; IC3/pin 12 de LP 632 fuera de su zócalo o defectuoso.'},
+{cat:'t1',code:'F10 Diasafe',desc:'La presión negativa a alcanzar en el test no se estabilizó en el tiempo máximo de 5 minutos (cambio >±16.7 mmHg/min).',fix:'Fuga en la membrana/carcasa o en los o-rings; fuga en el sistema hidráulico; V26 eléctrica o mecánicamente no cerrada.'},
+{cat:'t1',code:'F20 Diasafe',desc:'No se pudo cebar (desairear) el filtro de dializado en 2 minutos.',fix:'Problemas de flujo; programa de cebado permanentemente activo (sensor de nivel, agua de ósmosis, o IC36 de LP 633 defectuoso).'},
+{cat:'t1',code:'F95 Diasafe',desc:'Error de sistema.'},
+{cat:'t1',code:'F01 HDF-Filter',desc:'La opción Diasafe no está configurada aunque se seleccionó ON-LINE HDF.',fix:'CPU 2: switch 1 del array de DIP 2 no está en ON.'},
+{cat:'t1',code:'F02 HDF-Filter',desc:'CPU1 no pudo detener la cámara de balance (24 seg).',fix:'Falta el mensaje serie CPU1→CPU2; falta el pulso de ascenso de corriente (CI).'},
+{cat:'t1',code:'F04 HDF-Filter',desc:'CPU1 no completó una conmutación de cámara de balance en 20 seg (¿30 ml no removidos?).',fix:'Falta el mensaje serie CPU1→CPU2; verificar el pulso de ascenso de corriente.'},
+{cat:'t1',code:'F06 HDF-Filter',desc:'Durante la fase de generación de presión se desarrolló una presión negativa menor a -370 mmHg (24 seg).',fix:'El filtro HDF está clampeado/obstruido; válvula Diasafe no abre.'},
+{cat:'t1',code:'F07 HDF-Filter',desc:'Tras remover el volumen máximo de 255 ml +60 ml, no se generó la presión negativa esperada de -220 a -370 mmHg.',fix:'Fuga mayor en la membrana/carcasa del filtro Diasafe/HDF; fuga en los o-rings; V26 eléctrica o mecánicamente no cerrada.'},
+{cat:'t1',code:'F08 HDF-Filter',desc:'Se desarrolló una presión de test negativa menor a -220 mmHg antes de alcanzar la remoción mínima de 255 ml -60 ml.',fix:'Filtros Diasafe/HDF contaminados; no desaireados correctamente al iniciar el test; V112 eléctrica o mecánicamente no abierta.'},
+{cat:'t1',code:'F09 HDF-Filter',desc:'No se puede fijar el punto cero de presión. Se superó el tiempo máximo de test (10 min).',fix:'Fuga en la membrana/carcasa del filtro Diasafe/HDF; fuga en los o-rings.'},
+{cat:'t1',code:'F10 HDF-Filter',desc:'La presión negativa no se estabilizó en el tiempo máximo de 10 minutos (cambio >±13.3 mmHg/min).',fix:'Fuga en la membrana/carcasa o en los o-rings; fuga en el sistema hidráulico; V26 eléctrica o mecánicamente no cerrada.'},
+{cat:'t1',code:'F20 HDF-Filter',desc:'No se pudo cebar (desairear) el filtro Diasafe en 2 minutos.',fix:'Problemas de flujo; programa de cebado permanentemente activo (sensor de nivel, agua de ósmosis, o IC36 de LP 633 defectuoso).'},
+{cat:'t1',code:'F21 HDF-Filter',desc:'No se pudo enjuagar/cebar correctamente el filtro HDF en 5 minutos (antes del test).',fix:'Problemas de flujo; sin conductividad o fuera de escala; la bomba HDF no corre (ej. puerta abierta); caudal menor a 380 ml/min; diámetro de línea no fijado en 8 mm; NTC6 no detecta fluido; tamiz en V43 obstruido.'},
+{cat:'t1',code:'F22 HDF-Filter',desc:'No se pudo enjuagar/cebar correctamente el filtro HDF en 5 minutos (después del test).',fix:'Problemas de flujo; sin conductividad o fuera de escala; en sistemas bibag revisar el filtro en V43; la bomba HDF no corre; caudal menor a 380 ml/min; diámetro de línea no fijado en 8 mm; NTC6 no detecta fluido; tamiz en V43 obstruido.'},
+{cat:'t1',code:'F95 HDF-Filter',desc:'Error de sistema.'},
+{cat:'t1',code:'F01 ONLINE/DIASAFE plus / HPU',desc:'Las opciones presentes y la configuración de DIP switches no coinciden. El estado de CPU1 (MST), el estado del HPU y el array 2 de DIP cambiaron durante el test.',fix:'ONLINE plus: DipSw2 no en OFF o DipSw3 no en ON (array 2 de CPU2). DIASAFE plus: DipSw2 no en OFF o DipSw3 no en OFF. Verificar que el MST de CPU1 coincida con el array 2, que no se haya cambiado el DIP durante el test, y que el HPU no se haya desconectado.'},
+{cat:'t1',code:'F34 ONLINE/DIASAFE plus',desc:'No se pasó el test de sostenimiento de presión. ¿Se superó el número máximo de tratamientos?',fix:'Membranas del filtro Diasafe y HDF con fugas/desgastadas.'},
+{cat:'t1',code:'F02 ONLINE/DIASAFE plus / HPU',desc:'La presión de salida de dializado (DA1) está fuera del rango permitido (10 seg). Rango de test: -125 a 55 mmHg.',fix:'Acople DA1 (P_DIAL); acople de línea DA2 (ver diagrama HPU).'},
+{cat:'t1',code:'F03 ONLINE/DIASAFE plus / HPU',desc:'La comparación cruzada entre ambos transductores de presión (DA1/DA2) está fuera de la tolerancia aceptable (10 seg).',fix:'Acople DA1 defectuoso; acople de línea DA2 defectuoso (ver diagrama HPU).'},
+{cat:'t1',code:'F41 ONLINE/DIASAFE plus / HPU',desc:'La válvula de test V183 pierde. Aumento de presión en el sistema ΔP(DA2) >30 mmHg en 4 seg.',fix:'V183 abierta, contaminada o mecánicamente defectuosa; HPU o etapa de salida defectuosa.'},
+{cat:'t1',code:'F42 ONLINE/DIASAFE plus / HPU',desc:'No hay aumento de presión ΔP(DA2) >200 mmHg en 4 seg tras abrir la válvula de test V183.',fix:'V183 no abre o está mecánicamente defectuosa; bomba de aire defectuosa o no corre; HPU, V183 o etapa de salida de la bomba defectuosa.'},
+{cat:'t1',code:'F43 ONLINE/DIASAFE plus / HPU',desc:'No se alcanza el rango inferior de presión de test ΔP(DA2) >300 mmHg en 1 seg tras cerrar V183.',fix:'HPU o etapa de salida defectuosa; filtro ONLINE con fuga.'},
+{cat:'t1',code:'F44 ONLINE/DIASAFE plus / HPU',desc:'Se excedió el rango superior de presión de test ΔP(DA2) 750 mmHg en 4 seg tras cerrar V183.',fix:'HPU o etapa de salida defectuosa.'},
+{cat:'t1',code:'F04 ONLINE/DIASAFE plus',desc:'La bomba de aire corre aunque la válvula V43 está cerrada.',fix:'HPU o etapa de salida defectuosa.'},
+{cat:'t1',code:'F05 ONLINE plus',desc:'La puerta del módulo Online Sys está abierta durante el test de caudal.',fix:'Cerrar la puerta del módulo.'},
+{cat:'t1',code:'F06 ONLINE plus',desc:'El puerto 1 está abierto durante la primera fase de generación de presión.',fix:'Cerrar el puerto 1 (puerto de sustituto).'},
+{cat:'t1',code:'F07 ONLINE plus',desc:'El puerto 2 está abierto durante la primera fase de generación de presión.',fix:'Cerrar el puerto 2 (puerto de enjuague).'},
+{cat:'t1',code:'F08 ONLINE plus',desc:'No se alcanza la presión de test PDIAL2 >795 mmHg en 12 seg.',fix:'Calibrar la presión de dializado; reemplazar DA2 (requiere recalibración); bomba de aire (185) o válvula de test (V183) defectuosa; sistema hidráulico o válvula ONL3 (191) con fuga; control de bomba de aire basado en estado V43 defectuoso (HPU defectuoso).'},
+{cat:'t1',code:'F09 ONLINE plus',desc:'La bomba del sistema ONLINE no cumple la primera tasa de test de 100 ml/min ±9 ml/min.',fix:'Control de bomba del sistema ONLINE defectuoso.'},
+{cat:'t1',code:'F10 ONLINE plus',desc:'La unidad de monitoreo (sensor Hall) del rotor de la bomba detecta rotación incorrecta (tasa deseada 300 ml/min ±25%).',fix:'Control de bomba fuera de la tolerancia ±25%; sensor Hall/electrónica defectuosa.'},
+{cat:'t1',code:'F11 ONLINE plus',desc:'La bomba del sistema ONLINE no cumple la segunda tasa de test de 300 ml/min ±9 ml/min.',fix:'Control de bomba del sistema ONLINE defectuoso.'},
+{cat:'t1',code:'F12 ONLINE plus',desc:'Tras apagar la bomba del sistema ONLINE en el test, el sensor Hall detecta que el rotor no se detuvo correctamente.',fix:'Parada de bomba (etapa de salida) defectuosa; sensor Hall/electrónica defectuosa.'},
+{cat:'t1',code:'F13 ONLINE plus',desc:'Tras apagar la bomba del sistema ONLINE en el test, la tasa real es >0 ml/min.',fix:'Parada de bomba (etapa de salida) defectuosa; electrónica del sincro-transmisor defectuosa.'},
+{cat:'t1',code:'F14 ONLINE plus',desc:'Tras activar la bomba de sustituto, el sensor Hall detecta rotación incorrecta del rotor (tasa deseada 300 ml/min).',fix:'Control de bomba fuera de la tolerancia ±25%; sensor Hall/electrónica defectuosa.'},
+{cat:'t1',code:'F15 ONLINE plus',desc:'Tras activar la bomba de sustituto, la bomba del sistema no cumple la tasa de test de 300 ml/min ±9 ml/min.',fix:'Control de bomba defectuoso.'},
+{cat:'t1',code:'F16 ONLINE plus',desc:'El puerto 1 está abierto durante la secuencia de test de válvulas ONL.',fix:'Cerrar el puerto 1 (puerto de sustituto).'},
+{cat:'t1',code:'F17 ONLINE plus',desc:'El puerto 2 está abierto durante la secuencia de test de válvulas ONL.',fix:'Cerrar el puerto 2 (puerto de enjuague).'},
+{cat:'t1',code:'F18 ONLINE plus',desc:'El acople de ONL1 (V193) difiere del estado deseado de la válvula.',fix:'Control de válvula en el módulo ONLINE Sys defectuoso; acople de válvula defectuoso.'},
+{cat:'t1',code:'F19 ONLINE plus',desc:'El acople de ONL2 (V192) difiere del estado deseado de la válvula.',fix:'Control de válvula en el módulo ONLINE Sys defectuoso; acople de válvula defectuoso.'},
+{cat:'t1',code:'F20 ONLINE plus',desc:'El acople de ONL3 (V191) difiere del estado deseado de la válvula.',fix:'Control de válvula en el módulo ONLINE Sys defectuoso; acople de válvula defectuoso.'},
+{cat:'t1',code:'F21 ONLINE plus',desc:'No se pasó el test de fuga de ONL3 (V191). Se superó la caída de presión permitida (ΔP <-10 mmHg) o la presión de test es ≤710 mmHg.',fix:'Válvula ONL3 (V191) con fuga en el módulo ONLINE Sys; sistema/tubería con fuga; puerto 1 o 2 con fuga.'},
+{cat:'t1',code:'F22 ONLINE plus',desc:'No se pasó el test de fuga de ONL2 (V192).',fix:'Válvula ONL2 (V192) con fuga; sistema/tubería con fuga; puerto 1 con fuga en el módulo ONLINE Sys.'},
+{cat:'t1',code:'F23 ONLINE plus',desc:'No se pasó el test de fuga de ONL1 (V193).',fix:'Válvula ONL1 (V193) con fuga; sistema/tubería con fuga.'},
+{cat:'t1',code:'F24 ONLINE plus',desc:'Tras abrir las válvulas ONL1 a 3, la caída de presión en el sistema fue insuficiente (ΔP <-100 mmHg).',fix:'Válvula ONL1/ONL2/ONL3 eléctrica o mecánicamente trabada; tubería acodada; filtro HDF muy contaminado.'},
+{cat:'t1',code:'F25 ONLINE plus',desc:'No hay cambio de presión ΔP >40 mmHg en 15 seg.',fix:'Membrana del filtro HDF con fuga mayor; filtro HDF no instalado.'},
+{cat:'t1',code:'F26 ONLINE/DIASAFE plus',desc:'Presión de test insuficiente (P <750 mmHg) en el sistema.',fix:'Membrana del filtro HDF con fuga mayor; filtro HDF no instalado; fuga en el sistema hidráulico.'},
+{cat:'t1',code:'F27 ONLINE/DIASAFE plus',desc:'Tras abrir la válvula V189, la caída de presión en el sistema fue insuficiente (ΔP <-70 mmHg).',fix:'Válvula V189 eléctrica o mecánicamente trabada; filtro Diasafe muy contaminado; filtro antes/después de V43 muy contaminado.'},
+{cat:'t1',code:'F28 ONLINE/DIASAFE plus',desc:'El aumento de presión en el sistema no supera P >760 mmHg.',fix:'Membrana del filtro Diasafe con fuga mayor; filtro Diasafe no instalado.'},
+{cat:'t1',code:'F29 ONLINE/DIASAFE plus',desc:'No se pasó el test de sostenimiento de presión. Caída de presión excesiva en 30 seg (ΔP >-10 mmHg).',fix:'Membrana del filtro Diasafe y/o HDF con fuga.'},
+{cat:'t1',code:'F30 ONLINE/DIASAFE plus',desc:'Durante el test de sostenimiento de presión, la(s) válvula(s) ONL1, 2 o 3 y/o V189 estaban cerradas (según acople electrónico).',fix:'Falla en el control de válvulas.'},
+{cat:'t1',code:'F31 ONLINE/DIASAFE plus / HPU',desc:'Se detuvo la fase de llenado. Válvula(s) V26 abiertas y/o V24, V24b cerradas (según acople electrónico), o no se completaron las 25 o 15 conmutaciones de cámara de balance en 120 seg.',fix:'Falla en el control de válvulas; fallaron las conmutaciones de cámara de balance (ej. solo "ritmo propio").'},
+{cat:'t1',code:'F32 ONLINE plus',desc:'Válvula(s) ONL1, 2 o 3 cerradas y/o V24 abierta o puerto 1 o 2 abiertos durante la fase de enjuague (según acople electrónico).',fix:'Falla en el control de válvulas; el operador abrió los puertos demasiado pronto.'}
 ];
 function toggleErr(i) { document.getElementById('ec'+i).classList.toggle('open'); }
 function renderErrList() {
-  const q=(document.getElementById('errSearch').value||'').toLowerCase();
+  const q=document.getElementById('errSearch').value||'';
   const cat=document.getElementById('errCat').value;
   const filtered=OFFICIAL_ERRORS.map((e,i)=>({...e,_i:i})).filter(e=>{
     if(cat&&e.cat!==cat) return false;
     if(!q) return true;
-    return (e.code+' '+e.desc+' '+(e.fix||'')).toLowerCase().includes(q);
+    return matchesQuery(e.code+' '+e.desc+' '+(e.fix||''), q);
   });
   document.getElementById('errCount').textContent=`${filtered.length} de ${OFFICIAL_ERRORS.length} códigos oficiales`;
   if(!filtered.length){document.getElementById('errList').innerHTML='<div class="no-results">Sin resultados.<br>Probá con otros términos.</div>';return;}
@@ -1982,11 +2131,10 @@ function homeSearch() {
   if(!q){ resultsEl.style.display='none'; resultsEl.innerHTML=''; grid.style.display='flex'; return; }
   grid.style.display='none';
   resultsEl.style.display='block';
-  const ql=q.toLowerCase();
 
-  const errMatches=OFFICIAL_ERRORS.map((e,i)=>({...e,_i:i})).filter(e=>(e.code+' '+e.desc+' '+(e.fix||'')).toLowerCase().includes(ql)).slice(0,6);
+  const errMatches=OFFICIAL_ERRORS.map((e,i)=>({...e,_i:i})).filter(e=>matchesQuery(e.code+' '+e.desc+' '+(e.fix||''), q)).slice(0,6);
   const allFaults=[...FAULTS,...customFaults];
-  const dbMatches=allFaults.filter(f=>(f.titulo+f.sintomas+f.keywords+(f.causas||[]).join(' ')).toLowerCase().includes(ql)).slice(0,6);
+  const dbMatches=allFaults.filter(f=>matchesQuery(f.titulo+' '+f.sintomas+' '+f.keywords+' '+(f.causas||[]).join(' '), q)).slice(0,6);
   const hasLocal=errMatches.length||dbMatches.length;
 
   let html='';
