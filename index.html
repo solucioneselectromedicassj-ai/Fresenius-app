@@ -530,6 +530,33 @@ textarea:focus{outline:none;border-color:var(--accent);background:var(--surface)
 <!-- MANUAL -->
 <div class="manual-view" id="manualView">
 
+  <!-- CÓDIGOS DE ERROR OFICIALES -->
+  <div class="manual-section" id="msErrOficial">
+    <div class="manual-section-header" onclick="toggleManualSection('msErrOficial')">
+      <span style="font-size:18px">📘</span>
+      <h3>Códigos de error oficiales (Manual Técnico Fresenius 4008 / 4008 HDF)</h3>
+      <span class="manual-chev">▾</span>
+    </div>
+    <div class="manual-section-body">
+      <p style="font-size:12px;color:var(--t3);margin-bottom:10px">Extraído de los manuales técnicos oficiales 4008 E/B/H/S (ed. 5/03.09) y 4008 HDF (ed. 3/11.97). No reemplazan las Instrucciones de Operación del equipo — para calibración/ajuste solo personal técnico autorizado.</p>
+      <div class="db-top-row">
+        <input class="db-search" id="errSearch" placeholder="🔍 Buscar código o palabra..." oninput="renderErrList()">
+        <select class="db-cat-sel" id="errCat" onchange="renderErrList()">
+          <option value="">Todas las categorías</option>
+          <option value="dialisis">Durante diálisis</option>
+          <option value="uf">UF / UF2 / HDF</option>
+          <option value="hpu">HPU (Online/Diasafe plus)</option>
+          <option value="online">Módulo ONLINE</option>
+          <option value="limpieza">Limpieza / desinfección</option>
+          <option value="encendido">Al encender</option>
+          <option value="bomba">Bomba de sangre / sustituto</option>
+        </select>
+      </div>
+      <div class="db-count" id="errCount"></div>
+      <div id="errList"></div>
+    </div>
+  </div>
+
   <!-- INTERACTIVO -->
   <div class="manual-section open" id="msInter">
     <div class="manual-section-header" onclick="toggleManualSection('msInter')">
@@ -1362,6 +1389,7 @@ window.onload = () => {
   loadUserData();
   renderDB();
   pvItems = pvLoadItems();
+  renderErrList();
   switchTab('home');
 };
 
@@ -1723,6 +1751,214 @@ function renderDB() {
 }
 
 function toggleFault(id) { document.getElementById('fc'+id).classList.toggle('open'); }
+
+// ══════════════════════════════════════════════════════
+// CÓDIGOS DE ERROR OFICIALES — Manual Técnico Fresenius 4008 / 4008 HDF
+// ══════════════════════════════════════════════════════
+const ERR_CAT_INFO = {
+  dialisis:{label:'Durante diálisis', src:'Manual Técnico 4008, cap. 1.1.6, pág. 1-71 a 1-74'},
+  uf:{label:'UF / UF2 / HDF', src:'Manual Técnico 4008, cap. 1.1.6 (pág. 1-73/74) y Manual 4008 HDF, cap. 1.3 (pág. 1-10 a 1-12)'},
+  hpu:{label:'HPU (Online/Diasafe plus)', src:'Manual Técnico 4008, cap. 1.1.6, pág. 1-75/76'},
+  online:{label:'Módulo ONLINE', src:'Manual Técnico 4008, cap. 1.1.6, pág. 1-77'},
+  limpieza:{label:'Limpieza / desinfección', src:'Manual Técnico 4008, cap. 1.1.4, pág. 1-53 a 1-69'},
+  encendido:{label:'Al encender', src:'Manual Técnico 4008, cap. 1.1.5, pág. 1-70'},
+  bomba:{label:'Bomba de sangre / sustituto', src:'Manual Técnico 4008, cap. 1.2.1 (pág. 1-78) y Manual 4008 HDF, cap. 1.4 (pág. 1-13)'}
+};
+const OFFICIAL_ERRORS = [
+{cat:'dialisis',code:'Voltage Failure',desc:'Las tensiones de 24V/12V están fuera de rango (24V: >26V o <22.5V; 12V: >15V o <10.5V). El sistema entra en estado seguro y debe apagarse/encenderse.',fix:'Revisar la fuente de alimentación. Si está OK, medir en placa LP 633: +12V en X633R/A,C31 y +24V en X633L/B20.'},
+{cat:'dialisis',code:'24 V Switched Off',desc:'La tensión de 24V cayó por debajo de 5V. El sistema entra en estado seguro.',fix:'Revisar la fuente de alimentación y buscar cortocircuitos en el compartimento hidráulico (válvulas/bombas), desconectando módulos uno por uno con el sistema apagado.'},
+{cat:'dialisis',code:'CPU-II failed',desc:'CPU2 no se comunica por la interfaz serie. El sistema entra en estado seguro.',fix:'Verificar que coincidan las versiones de software de CPU1 y CPU2. Puede ser falla de hardware en CPU2.'},
+{cat:'dialisis',code:'Profile time diff.',desc:'Diferencia de tiempo entre CPU1 y CPU2 (se emite 60s después de iniciar el perfil).',fix:'Revisar el módulo de reloj en CPU1 (IC14), o recalibrar el tiempo si corresponde al layout.'},
+{cat:'dialisis',code:'Cyclical PHT F01 / F02',desc:'Error de balance (fuga en el sistema).',fix:'En sistemas Diasafe: verificar que el switch 1 del array de DIP 2 en CPU2 esté en ON.'},
+{cat:'dialisis',code:'Cyclical PHT F03',desc:'IC1 o IC3 en la placa LP 632 defectuoso, o fuga del sistema.'},
+{cat:'dialisis',code:'Cyclical PHT F04',desc:'No se pudo completar el test de balance dentro del intervalo de tiempo especificado.'},
+{cat:'dialisis',code:'V84 faultiness !',desc:'Se detecta conductividad en los electrodos V84 (se emite por primera vez al final del T1 test). Se puede confirmar por la duración de una sesión con la tecla Inicio de Diálisis, pero no se puede apagar el flujo (Bergström/ISO-UF).',fix:'Verificar si en la desinfección anterior hubo Rinse Failure F01/F02/F03 — completar correctamente un programa Dis I-IV (no Dis V), o usar el programa de calibración NOVRAM → Reset V84 (solo técnico de servicio).'},
+{cat:'dialisis',code:'Shunt Cover open (temporal)',desc:'C24 de la placa LP 633 cortocircuitado temporalmente, o falla del interlock del shunt.',fix:'Revisar los switches del interlock.'},
+{cat:'dialisis',code:'Voltage Failure (temporal)',desc:'C84 de la placa LP 633 cortocircuitado temporalmente.'},
+{cat:'dialisis',code:'UF1 / UF2 volume - Error',desc:'La bomba de UF (1 o 2) no pasó el test: el volumen de llenado del separador de aire secundario está fuera de tolerancia (100 ml ±4 ml).',fix:'Revisar que la bomba entregue el caudal correcto (no calibrada o defecto mecánico); si el resultado es >104 ml también puede deberse a aire proveniente de un dializador mal desaireado.'},
+{cat:'uf',code:'F321 HDF-failure',desc:'El test de bomba UF/UF2 no arranca mientras el sensor de nivel (6) detecte aire; lo detecta 1 minuto después de seleccionar el test HDF 4008.',fix:'Revisar el sensor de nivel (6) por posible defecto.'},
+{cat:'uf',code:'F322 HDF-failure',desc:'La bomba UF o UF2 hizo más de 50 golpes y todavía no se detectó aire.',fix:'Revisar V126 (que no abra / colapso del atrapaburbujas venoso) y V43 (fuga o abierta); revisar bomba UF/UF2 por defecto mecánico.'},
+{cat:'uf',code:'F323 HDF-failure',desc:'La bomba de sustituto corre a 10 ml/min para elevar el nivel del separador secundario y sigue detectando aire tras 2 minutos.',fix:'Revisar tubería del sustituto (clampeada o no conectada al atrapaburbujas venoso).'},
+{cat:'uf',code:'F324 HDF-failure',desc:'Se reconoció líquido en el separador secundario pero no hubo cambio de peso en la balanza tras 1 minuto.',fix:'Revisar tubería del sustituto (clampeada).'},
+{cat:'uf',code:'F325 HDF-failure',desc:'El cambio de peso esperado difiere de lo previsto; el test de bomba UF se repitió más de 5 veces.',fix:'Revisar la bolsa (fluctuaciones de aire) y la balanza (deriva).'},
+{cat:'uf',code:'F326 UF-failure',desc:'El nivel del separador secundario vuelve a subir por la bomba de sustituto tras 100 golpes de la bomba UF/UF2, hasta detectar líquido.',fix:'Revisar manguera del sustituto (clampeada o no conectada al atrapaburbujas venoso).'},
+{cat:'uf',code:'UF1 / UF2 volume-Error (HDF)',desc:'Una bomba UF no pasó el test; volumen de llenado del separador secundario fuera de tolerancia (100 ml ±5 ml; >105 ml puede ser aire de un dializador mal desaireado).',fix:'Revisar bomba UF/UF2 (no calibrada o defecto mecánico).'},
+{cat:'uf',code:'F327 UF-failure',desc:'Intervalo entre dos golpes de bomba UF menor a 220 ms.',fix:'Revisar CPU1 (posible defecto).'},
+{cat:'uf',code:'F328 UF-failure',desc:'Tiempo de pulso de un golpe de bomba UF menor a 180 ms.',fix:'Revisar LP 634 (monoflop de control defectuoso).'},
+{cat:'uf',code:'F329 UF-failure',desc:'Tiempo de pulso de un golpe de bomba UF mayor a 500 ms.',fix:'Revisar LP 634 (monoflop de control defectuoso).'},
+{cat:'uf',code:'F330 UF-failure',desc:'Tiempo de arranque de la bomba UF mayor a 10 s.',fix:'Revisar LP 634 (etapa de salida defectuosa).'},
+{cat:'uf',code:'F331 UF-failure',desc:'Diferencia entre caudal teórico y real de la bomba UF mayor al ±10%.',fix:'Revisar comunicación CPU1/CPU2.'},
+{cat:'uf',code:'F332 UF-failure',desc:'La bomba UF se detuvo más tiempo del período máximo permitido.',fix:'Revisar etapa de salida en LP 634, interrupción de la bomba UF, y comunicación CPU1/CPU2.'},
+{cat:'uf',code:'F333 UF-failure',desc:'El volumen cambia más de 10 ml durante una parada prescripta (solo monitoreado si el detector óptico está oscuro).',fix:'Revisar comunicación CPU1/CPU2.'},
+{cat:'uf',code:'F334 UF-failure',desc:'Intervalo entre dos golpes de bomba UF2 menor a 220 ms.',fix:'Revisar CPU1.'},
+{cat:'uf',code:'F335 UF-failure',desc:'Tiempo de pulso de un golpe de bomba UF2 menor a 180 ms.',fix:'Revisar LP 634 (monoflop).'},
+{cat:'uf',code:'F336 UF-failure',desc:'Tiempo de pulso de un golpe de bomba UF2 mayor a 500 ms.',fix:'Revisar LP 634 (monoflop).'},
+{cat:'uf',code:'F337 UF-failure',desc:'Tiempo de arranque de bomba UF2 mayor a 10 s.',fix:'Revisar LP 634 (etapa de salida).'},
+{cat:'uf',code:'F338 UF-failure',desc:'Diferencia entre caudal deseado y real de bomba UF2 mayor al 10%.',fix:'Revisar comunicación CPU1/CPU2.'},
+{cat:'uf',code:'F339 UF-failure',desc:'Bomba UF2 detenida más tiempo del período máximo.',fix:'Revisar LP 634, interrupción de la bomba, y comunicación CPU1/CPU2.'},
+{cat:'uf',code:'F340 UF-failure',desc:'Cambio de volumen de UF2 mayor a 10 ml aunque la UF esté apagada.',fix:'Revisar comunicación CPU1/CPU2.'},
+{cat:'uf',code:'F341 UF-failure',desc:'Falla mecánica de la bomba UF1.',fix:'Revisar resorte roto o filtro contaminado.'},
+{cat:'uf',code:'F342 UF-failure',desc:'Falla mecánica de la bomba UF2.',fix:'Revisar resorte roto o filtro contaminado.'},
+{cat:'uf',code:'F343 UF-failure',desc:'Diferencia de volumen entre bomba UF1 y UF2.',fix:'Revisar el volumen de entrega de ambas bombas.'},
+{cat:'uf',code:'F344 HDF-failure',desc:'CPU2 detectó una falla de balance mayor a ±500 ml.',fix:'Revisar comunicación monitor/balanza.'},
+{cat:'uf',code:'F345 HDF-failure',desc:'Bolo excedido por más de +20 ml, detectado por CPU2.',fix:'Revisar comunicación monitor/balanza.'},
+{cat:'uf',code:'F346 HDF-failure',desc:'CPU2 no pudo completar el test cíclico de bomba UF dentro de 5 minutos.',fix:'Revisar líneas V24B y V43, sentido de rotación de la bomba de aspiración, y fugas en la unidad hidráulica.'},
+{cat:'uf',code:'F348 HDF-failure',desc:'Cambio de peso en la balanza durante el test de pesaje mayor a 2 g.',fix:'Revisar la balanza y la bolsa de sustituto.'},
+{cat:'uf',code:'F349 HDF-failure',desc:'No se pudo determinar el factor de corrección de caudal tras 20 minutos de tratamiento.',fix:'Revisar la bolsa de sustituto (fluctuaciones de peso) y el sistema de control HDF (fluctuaciones mayores).'},
+{cat:'uf',code:'F350 UF-failure',desc:'Diferencia mayor a 100 ml entre el volumen de CPU1 y CPU2 al encender la unidad UF.',fix:'Error de sistema — anotar el código exacto y reportar si se repite.'},
+{cat:'uf',code:'F351 UF-failure',desc:'CPU2 no pudo verificar la plausibilidad de los parámetros UF de CPU1.',fix:'Error de sistema.'},
+{cat:'uf',code:'F352 UF-failure',desc:'Desviación de UF de CPU2 respecto al volumen objetivo teórico.',fix:'Error de sistema.'},
+{cat:'uf',code:'F354 UF-failure',desc:'El caudal de UF excede el máximo permitido.',fix:'Error de sistema.'},
+{cat:'uf',code:'F361 UF-failure',desc:'CPU1 envió el set de parámetros UF a CPU2 y no recibió confirmación en 30 s.',fix:'Error de sistema.'},
+{cat:'uf',code:'F363 UF-failure',desc:'CPU2 no recibió repetidamente un set completo de parámetros UF.',fix:'Error de sistema.'},
+{cat:'uf',code:'F364 UF-failure',desc:'Cambio de volumen UF1 aunque ya se alcanzó el objetivo de UF.',fix:'Error de sistema.'},
+{cat:'uf',code:'F370 UF-failure',desc:'Cambio de volumen UF2 aunque ya se alcanzó el objetivo de UF.',fix:'Error de sistema.'},
+{cat:'hpu',code:'HPU Error F00',desc:'El HPU se desconecta con índice STATUS_ER; ningún bit en el campo de error.',fix:'Revisar placa LP 941, placa distribuidora CAN, LP 763, LP 630.'},
+{cat:'hpu',code:'HPU Error F01',desc:'La comunicación cíclica falló por más de 2 segundos.',fix:'Error de sistema.'},
+{cat:'hpu',code:'HPU Error F02',desc:'La respuesta a un evento violó el tiempo límite (timeout).',fix:'Error de sistema.'},
+{cat:'hpu',code:'HPU Error F03',desc:'Error en la secuencia del programa.',fix:'Error de sistema.'},
+{cat:'hpu',code:'HPU Error F04',desc:'Caída de tensión (24V_SW) durante operación HPU.',fix:'Revisar el suministro de 24V en LP 941 (watchdog caído).'},
+{cat:'hpu',code:'HPU Error F05',desc:'Falló el test de watchdog.',fix:'Revisar circuito watchdog en LP 941.'},
+{cat:'hpu',code:'HPU Error F06',desc:'El monitoreo de tensión de referencia detectó un error.',fix:'Revisar circuito de tensión de referencia en LP 941 (defectuoso).'},
+{cat:'hpu',code:'HPU Error F07',desc:'El HPU fue desconectado por el monitor; no se muestra porque CPU1 ya detuvo la comunicación.',fix:'Error de sistema.'},
+{cat:'hpu',code:'HPU Error F08',desc:'Falla general de válvula (puede ocurrir en SW HPU 2.01 o 3.00, versiones previas a la evaluación de errores HPU).',fix:'Error de sistema.'},
+{cat:'hpu',code:'HPU Error F09',desc:'Malfunción del compresor (185).',fix:'Revisar MV43 y el compresor 185 (defectuosos o activados), y la placa LP 941.'},
+{cat:'hpu',code:'HPU Error F10',desc:'Malfunción de la válvula MV39.',fix:'Revisar MV39 y la placa LP 941.'},
+{cat:'hpu',code:'HPU Error F11',desc:'Malfunción de la válvula de test (183).',fix:'Revisar MV43, MV183 y la placa LP 941.'},
+{cat:'hpu',code:'HPU Error F12',desc:'Malfunción de la válvula de evacuación (188).',fix:'Revisar MV188 y la placa LP 941.'},
+{cat:'hpu',code:'HPU Error F13',desc:'Malfunción de la válvula de retentato (189).',fix:'Revisar MV189 y la placa LP 941.'},
+{cat:'hpu',code:'HPU Error F14',desc:'Componente defectuoso en la placa LP 941.',fix:'Revisar/reemplazar la placa LP 941.'},
+{cat:'hpu',code:'HPU Error F15',desc:'Error en el software HPU: las válvulas se activan incorrectamente.',fix:'Error de sistema — actualizar/revisar software HPU.'},
+{cat:'hpu',code:'HPU Error F98',desc:'No se permite continuar al T1 test tras un reinicio.',fix:'Error de sistema.'},
+{cat:'hpu',code:'HPU Error F99',desc:'El HPU falla sin desconectarse.',fix:'Revisar cable dañado; verificar que el BVM esté conectado por CAN con software <3.20, o que se hayan esperado al menos 2 minutos tras encender antes del test VDE.'},
+{cat:'online',code:'ONL Error F00',desc:'Error del módulo Online.'},
+{cat:'online',code:'ONL Error F01 / F02 / F03',desc:'Error de watchdog.'},
+{cat:'online',code:'ONL Error F04',desc:'Error en la secuencia del programa.'},
+{cat:'online',code:'ONL Error F05',desc:'+24V_WD cayó por debajo de 17V o se apagó.'},
+{cat:'online',code:'ONL Error F06',desc:'Se superó el timeout del watchdog de comunicación.'},
+{cat:'online',code:'ONL Error F07',desc:'El sistema de diálisis no confirmó una transmisión del módulo.'},
+{cat:'online',code:'ONL Error F08',desc:'Error general de válvula.'},
+{cat:'online',code:'ONL Error F09',desc:'Se omitió el T1 test.'},
+{cat:'online',code:'ONL Error F10',desc:'El T1 test para ONLINEplus no se completó correctamente.'},
+{cat:'online',code:'ONL Error F11',desc:'La tensión de referencia está fuera de tolerancia.'},
+{cat:'online',code:'ONL Error F12',desc:'Error de CRC.'},
+{cat:'online',code:'ONL Error F13',desc:'Error de EEPROM.'},
+{cat:'online',code:'ONL Error F14',desc:'El monitor deshabilitó el módulo ONLINEplus.'},
+{cat:'online',code:'ONL Error F16 / F17 / F18',desc:'Error de válvula ONL1, ONL2 u ONL3 respectivamente.'},
+{cat:'limpieza',code:'Rinse Failure F01',desc:'Fin del enjuague libre en Dis I-V. Se reconoció conductividad vía V84 aunque la válvula sigue cerrada.',fix:'Se puede confirmar presionando la tecla de Enjuague.'},
+{cat:'limpieza',code:'Rinse Failure F21',desc:'Fase de aspiración de desinfectante en Dis I-IV. Se superaron los 160 golpes máximos permitidos de la bomba UF.',fix:'No se puede confirmar. Apagar y encender el sistema.'},
+{cat:'limpieza',code:'Rinse Failure F02',desc:'Fase de aspiración, Dis I-IV: no se reconoció conductividad vía V84 y "¿Desinfectante vacío?" se confirmó dos veces.',fix:'No se puede confirmar. Apagar y encender el sistema.'},
+{cat:'limpieza',code:'Rinse Failure F03',desc:'Fin de la fase de aspiración en Dis I-IV. Se reconoció conductividad vía V84 aunque la válvula ya está cerrada.',fix:'Se puede confirmar presionando la tecla de Desinfección.'},
+{cat:'limpieza',code:'Rinse Failure F04',desc:'Fin de la fase de aspiración en Dis I-IV. El float switch no reconoce fluido tras aspirar el desinfectante (entrada de aire en el contenedor).',fix:'No se puede confirmar. Apagar y encender el sistema.'},
+{cat:'limpieza',code:'Nota F01/F02/F03',desc:'Estos tres mensajes activan el flag de monitoreo V84: deja de ser posible Bergström/ISO-UF. Se corrige completando correctamente Dis I-IV, o con el programa de calibración NOVRAM (Reset V84, solo técnico).'},
+{cat:'limpieza',code:'Rinse Failure F05',desc:'No se pudo abrir el pressure switch de bicarbonato (PSW_104/S124).',fix:'Posible presión en la cañería >500 mbar (picos por desconexión simultánea de pacientes + inicio de desinfección), punto de conmutación bajo (debe ser 700±20 mbar), o falla de reconocimiento en LP 633 X633L/A19.'},
+{cat:'limpieza',code:'Rinse Failure F06',desc:'Igual que F05 pero para concentrado (PSW_102/S123).',fix:'Revisar presión de cañería, punto de conmutación, y reconocimiento en LP 633 X633L/A20.'},
+{cat:'limpieza',code:'Rinse Failure F07',desc:'Caída de presión en la fase de monitoreo en PSW_104 (bicarbonato), o imposible generar presión.',fix:'Revisar punto de conmutación, presión de carga (astilla/contaminación en orificio 151 — retirar y purgar), presión negativa y orificio de test 89, válvula check 118 y filtro 120, válvula CDS 104, hermeticidad del circuito CDS, y filtro cartucho aguas arriba de la bomba de desgasificación (puede estar tapado o con el filtro equivocado).'},
+{cat:'limpieza',code:'Rinse Failure F08',desc:'Igual que F07 pero en PSW_102 (concentrado).',fix:'Mismos puntos que F07, con válvula check 117 y filtro 119.'},
+{cat:'limpieza',code:'Rinse Failure F09',desc:'5 min antes de terminar el enjuague obligatorio: el pressure switch de bicarbonato o concentrado no se abrió tras la reducción de presión.',fix:'Ver Rinse Failure F12.'},
+{cat:'limpieza',code:'Rinse Failure F12',desc:'Los pressure switches de bicarbonato y concentrado no pudieron abrirse.',fix:'Revisar que las bombas de membrana funcionen, que V102/V104 abran, presión de cañería, punto de conmutación, y reconocimiento en LP 633.'},
+{cat:'limpieza',code:'Rinse Failure F13',desc:'Caída de presión en la fase de monitoreo en PSW_104 o PSW_102, o imposible generar presión.',fix:'Igual que F07/F08 combinados — revisar ambas válvulas check/filtro, válvula CDS, y filtro cartucho.'},
+{cat:'limpieza',code:'Nota F07/F08/F13',desc:'Puede alternarse el mensaje "NO APAGAR!!" si se pidió un enjuague obligatorio, porque las líneas de concentrado/bicarbonato aún deben vaciarse antes de apagar.'},
+{cat:'limpieza',code:'Rinse Failure F11',desc:'3 min antes de terminar el enjuague obligatorio: PSW_102 no se abrió tras reducir presión.',fix:'Revisar presión de cañería, punto de conmutación, bombas de membrana, V102 (eléctrica/mecánica), reconocimiento en LP 633 X633L/A20.'},
+{cat:'limpieza',code:'V91 / V100 Failure',desc:'V91 o V100 no abren.',fix:'Revisar eléctricamente (LP 634: V91=X634L/A12, V100=X634L/C13), mecánicamente (tamiz 148 aguas arriba de V100 u obstrucción), V99 constantemente abierta, V102 sin abrir, o falla del pressure switch PSW_102.'},
+{cat:'limpieza',code:'V99 Failure',desc:'V99 no abre.',fix:'Revisar eléctricamente (LP 634 X634L/B12), mecánicamente (tamiz 149 antes de V99 u obstrucción), o falla del pressure switch.'},
+{cat:'limpieza',code:'V130 Failure',desc:'V130 no abre (solo sistemas BIBAG).',fix:'Revisar eléctricamente (LP 634 X634L/A4), mecánicamente u obstrucción, falla del pressure switch, tubería de aspiración de bicarbonato y bloque bibag.'},
+{cat:'limpieza',code:'V188 Failure',desc:'V188 no abre.',fix:'Revisar eléctricamente, mecánicamente u obstrucción, o falla del pressure switch.'},
+{cat:'limpieza',code:'F14 (hidráulica, sistema central)',desc:'El test hidráulico no se completó correctamente, posiblemente por problemas de flujo.'},
+{cat:'limpieza',code:'F14 / V91 Failure (sin sistema central)',desc:'No se pudo reajustar el flujo a 750±50 ml/min, o tras abrir V91 el flujo no superó 950 ml/min.',fix:'Revisar V91 o la válvula V98 (defectuosas).'},
+{cat:'limpieza',code:'Rinse Failure F15',desc:'DS (pressure switch BIBAG 134) no se pudo abrir al inicio del test.',fix:'Revisar punto de conmutación (130 mbar +30), error de aspiración de la bomba de bicarbonato, V91/V99/V100 abiertas o cerradas constantemente.'},
+{cat:'limpieza',code:'V91 Failure (BIBAG)',desc:'No se pudo generar presión en DS vía V91.',fix:'Revisar cierre mecánico del pressure switch, V91 eléctrica (LP634 X634L/A12) o mecánica, V130 (LP634 X634L/A4), conector bibag (o-rings), sellado de línea de bicarbonato, reconocimiento en LP633 X633L/A8, V99 abierta constantemente.'},
+{cat:'limpieza',code:'V100 Failure (BIBAG)',desc:'No se pudo generar presión en DS vía V100.',fix:'Revisar V100 eléctrica (LP634 X634L/C13) o mecánica, V91 constantemente abierta, bomba de concentrado, filtro 148 tapado, falla del pressure switch.'},
+{cat:'limpieza',code:'Rinse Failure F16',desc:'DS no se puede cerrar. V99 o V130 pierden.',fix:'Revisar V91, V99 o V130 constantemente abiertas, sellado de aspiración de concentrado, falla del pressure switch.'},
+{cat:'limpieza',code:'V99 Failure (BIBAG)',desc:'DS no abre vía V99.',fix:'Revisar V99/V100 eléctrica o mecánicamente, falla del pressure switch, V91 abierta, filtro 149 antes de V99 tapado.'},
+{cat:'limpieza',code:'Rinse Failure F17',desc:'DS no se puede cerrar.',fix:'Revisar V91 (abre mal), V130/V100 constantemente abiertas, falla del pressure switch.'},
+{cat:'limpieza',code:'V130 Failure (BIBAG)',desc:'DS no abre vía V130.',fix:'Revisar V130 eléctrica o mecánicamente, falla del pressure switch, tubería de bicarbonato y bloque bibag, línea apretada en el alivio de tensión, estrechamiento en el reductor del conector bibag.'},
+{cat:'limpieza',code:'Rinse Failure F20',desc:'No se puede cerrar el pressure switch vía V91/100.',fix:'Revisar V91 (defecto eléctrico/mecánico), V130/V188 constantemente abiertas, falla del pressure switch.'},
+{cat:'limpieza',code:'V188 Failure (BIBAG)',desc:'No se puede reducir presión en el pressure switch vía V188.',fix:'Revisar V188 eléctrica o mecánicamente, falla del pressure switch, tubería de carbonato y separador de aire, línea de concentrado apretada en el alivio de tensión.'},
+{cat:'limpieza',code:'V39 Failure',desc:'Al abrir V39 se detecta una diferencia de presión (abierto-cerrado) fuera de tolerancia (sistema estándar <50 mmHg, bibag <20 mmHg).',fix:'Revisar V39 (abre/cierra mal, posible unidad de procesamiento hidráulico defectuosa), reajuste de bomba de desgasificación (LP634), V91/V99/V100 (eléctrica o mecánicamente), transductor de presión de dializado 182 descalibrado o defectuoso (posible HPU LP941), filtro 210 aguas arriba de la bomba de desgasificación tapado.'},
+{cat:'limpieza',code:'Blood Sensed by OD',desc:'El detector óptico del módulo de aire reconoce sangre al iniciar un programa de limpieza.'},
+{cat:'limpieza',code:'Shunt Cover open',desc:'El interlock del shunt no está cerrado.'},
+{cat:'limpieza',code:'Dialines not conn',desc:'Los acoples de dializado no están conectados al interlock del shunt.'},
+{cat:'limpieza',code:'No LD alarm',desc:'La cámara de goteo del detector de aire no reconoce ninguna alarma durante el cebado de las líneas de sangre.'},
+{cat:'limpieza',code:'Conc line not conn',desc:'El conector de concentrado no está conectado a la cámara de enjuague.',fix:'Reconectar el conector de concentrado a la cámara de enjuague.'},
+{cat:'limpieza',code:'Bic line not conn',desc:'El conector de bicarbonato no está conectado a la cámara de enjuague.',fix:'Reconectar el conector de bicarbonato a la cámara de enjuague.'},
+{cat:'limpieza',code:'Voltage Failure (limpieza)',desc:'Las tensiones de 24V/12V fluctúan durante un programa de limpieza.',fix:'Se puede confirmar por 8 s presionando la tecla del programa correspondiente.'},
+{cat:'limpieza',code:'CPU-II failed (limpieza)',desc:'El relé watchdog cayó durante un programa de limpieza. Puede estar afectada la comunicación (RxD/TxD).'},
+{cat:'limpieza',code:'High temperature',desc:'Temperatura >41°C (>90°C en HR, >91°C en IHR) durante un programa de limpieza.',fix:'El sistema sigue funcionando; se confirma la alarma sonora, y el mensaje se limpia solo al corregirse.'},
+{cat:'limpieza',code:'Low temperature',desc:'Temperatura <33°C (<78.5°C en HR).',fix:'El sistema sigue funcionando; el mensaje se limpia solo al corregirse.'},
+{cat:'limpieza',code:'Water alarm (balance detenido)',desc:'El float switch indica "sin agua" por más de 10 s. Se detiene la cámara de balance; V41 queda permanentemente abierta.',fix:'Se limpia automáticamente al corregirse.'},
+{cat:'limpieza',code:'Water alarm (continúa)',desc:'El float switch no señala la necesidad de agua por más de 30 s (no aplica a programas de recirculación).',fix:'El sistema sigue funcionando; se limpia automáticamente.'},
+{cat:'limpieza',code:'Flow alarm',desc:'No se reconoce un pulso de ascenso de corriente por más de 12 s.',fix:'El sistema sigue en "ritmo propio" (10 s); se limpia automáticamente al corregirse.'},
+{cat:'limpieza',code:'Upper Flow Alarm',desc:'El flujo de limpieza sube a más de 1000 ml/min. El programa se detiene.',fix:'Confirmar presionando la tecla del programa de limpieza.'},
+{cat:'limpieza',code:'UF-Pump failed (limpieza)',desc:'La bomba UF se detuvo o el caudal se desvía (fuera de 2800-6000 ml/h). El programa se detiene.',fix:'Confirmar con la tecla del programa de limpieza.'},
+{cat:'limpieza',code:'UF-Pump 2 failed (limpieza)',desc:'La bomba UF2 se detuvo (solo sistemas 4008 HDF). El programa se detiene.',fix:'Confirmar con la tecla del programa de limpieza.'},
+{cat:'limpieza',code:'Dial. Valve failed',desc:'V24 o V24B está cerrada debiendo estar abierta. El programa se detiene.',fix:'Confirmar con la tecla del programa de limpieza.'},
+{cat:'limpieza',code:'Bypass Valve failed',desc:'V26 está cerrada debiendo estar abierta. El programa se detiene.',fix:'Confirmar con la tecla del programa de limpieza.'},
+{cat:'limpieza',code:'V102 / V104 Failure (limpieza)',desc:'V102 o V104 se abrió eléctricamente. Se cortan los 24V.',fix:'No se puede confirmar — requiere intervención técnica.'},
+{cat:'limpieza',code:'HDF-Pump failure',desc:'La bomba HDF se detuvo o el caudal se desvía (nominal 400 ml/min, real ≤300; o nominal 150, real ≤100).',fix:'Se puede confirmar durante un ciclo completo con la tecla del programa; aparece "¿Está seguro?".'},
+{cat:'limpieza',code:'Float-Switch Failure',desc:'En la fase de aspiración de desinfectante (Dis I-V, CDS: Dis I-IV) el punto de conmutación inferior del float switch no se alcanza en 20 s. El programa se detiene.'},
+{cat:'limpieza',code:'Connect Disinfectant',desc:'Fase de aspiración de desinfectante en Dis V. Solicitud de conectar el desinfectante.'},
+{cat:'limpieza',code:'Press CONFIRM key',desc:'Tras conectar el desinfectante, hay que presionar la tecla Confirmar para iniciar la aspiración.'},
+{cat:'limpieza',code:'Please Wait',desc:'Se está aspirando el desinfectante vía la bomba de concentrado.'},
+{cat:'limpieza',code:'Disinfectant empty ?',desc:'Dis V: tras aspirar, el float switch no reconoce fluido. Dis I-IV/VI: la unidad de monitoreo V84 no reconoce conductividad.'},
+{cat:'limpieza',code:'Disinf-Temp. too high',desc:'Al pasar a desinfección en Dis I-V, la temperatura al final del enjuague libre es >40°C.',fix:'Se prolonga el enjuague 1 min repetidamente; suena alarma tras 4 min. Se limpia solo, no se puede confirmar.'},
+{cat:'limpieza',code:'Rinse required !',desc:'El enjuague obligatorio almacenado se interrumpió (p. ej. se apagó el sistema).'},
+{cat:'limpieza',code:'Rinse after Disinf.',desc:'Se seleccionó un programa de limpieza aunque se había pedido un enjuague obligatorio en HR; se detuvo una desinfección y luego se inició un enjuague o enjuague caliente.'},
+{cat:'limpieza',code:'Power Failure (limpieza)',desc:'Falló la tensión de línea durante un programa de limpieza.'},
+{cat:'limpieza',code:'BIBAG connect. open',desc:'Al iniciar un programa de limpieza, el conector BIBAG no está cerrado (tapa no colocada).'},
+{cat:'limpieza',code:'Heater error',desc:'En la fase de enjuague CDS al final de un enjuague caliente o desinfección térmica, la señal del calentador (LP633 X633R/A26) no cambia por más de 40 s.'},
+{cat:'limpieza',code:'Accumulator empty !',desc:'Tensión de batería <17.2V ±2.5%, solo ante un corte de luz durante los programas de limpieza. Si baja de 17V el sistema se apaga.'},
+{cat:'encendido',code:'EPROM ERROR',desc:'Error de sistema.',fix:'Verificar conectores y el EPROM. Reemplazar si es necesario.'},
+{cat:'encendido',code:'BRAM_#_XXXX_XXXX_XXXX',desc:'Error de sistema.',fix:'Apagar y encender. Verificar conectores y BRAM de las placas LP 631/LP 632. Reemplazar si es necesario y recalibrar.'},
+{cat:'encendido',code:'RAM ERROR',desc:'Error de sistema.',fix:'Apagar y encender. Verificar conectores y la RAM. Reemplazar si es necesario.'},
+{cat:'encendido',code:'Keyboard Error',desc:'Cortocircuito en el teclado.',fix:'Apagar y encender. Verificar conectores; posible cortocircuito en las teclas. Reemplazar el panel frontal si es necesario.'},
+{cat:'encendido',code:'Watchdog Error',desc:'Solo puede mostrarse justo después de encender.',fix:'Apagar y encender. Verificar el relé watchdog y sus componentes, CPU1/CPU2, y los conectores del monitor.'},
+{cat:'encendido',code:'XX (not calibrated)',desc:'Error de NOVRAM ante una solicitud de test.',fix:'Apagar y encender. Recalibrar la función indicada; reemplazar el NOVRAM si es necesario.'},
+{cat:'encendido',code:'NTC109 switched off',desc:'No se archivó un valor válido en el NOVRAM al iniciar. La diferencia de temperatura entre NTC109 y NTC3 es demasiado grande.',fix:'Apagar NTC109 en el menú de configuración, o recalibrar la temperatura.'},
+{cat:'bomba',code:'E.01',desc:'Diámetro de línea fuera del rango permitido.'},
+{cat:'bomba',code:'E.02',desc:'Posición de hexaswitch indefinida.'},
+{cat:'bomba',code:'E.03',desc:'Transductor de presión arterial sin calibrar (o venoso sin balancear, según la bomba).'},
+{cat:'bomba',code:'E.04',desc:'Error de monitoreo de tiempo de ejecución durante operación Single-Needle (SN).'},
+{cat:'bomba',code:'E.05',desc:'Volumen de golpe SN fuera del rango permitido.'},
+{cat:'bomba',code:'E.06',desc:'Umbrales de presión SN fuera del rango del conversor A-D.'},
+{cat:'bomba',code:'E.08',desc:'Alarma de parada (stop alarm).'},
+{cat:'bomba',code:'E.09',desc:'Error durante la conversión A-D.'},
+{cat:'bomba',code:'E.12',desc:'Error de monitoreo rotativo (sensor Hall).'},
+{cat:'bomba',code:'E.13 / E.14',desc:'Error de monitoreo respecto a las resistencias sensoras de corriente.'},
+{cat:'bomba',code:'E.15',desc:'Error de monitoreo de velocidad.'}
+];
+function toggleErr(i) { document.getElementById('ec'+i).classList.toggle('open'); }
+function renderErrList() {
+  const q=(document.getElementById('errSearch').value||'').toLowerCase();
+  const cat=document.getElementById('errCat').value;
+  const filtered=OFFICIAL_ERRORS.map((e,i)=>({...e,_i:i})).filter(e=>{
+    if(cat&&e.cat!==cat) return false;
+    if(!q) return true;
+    return (e.code+' '+e.desc+' '+(e.fix||'')).toLowerCase().includes(q);
+  });
+  document.getElementById('errCount').textContent=`${filtered.length} de ${OFFICIAL_ERRORS.length} códigos oficiales`;
+  if(!filtered.length){document.getElementById('errList').innerHTML='<div class="no-results">Sin resultados.<br>Probá con otros términos.</div>';return;}
+  document.getElementById('errList').innerHTML=filtered.map(e=>{
+    const info=ERR_CAT_INFO[e.cat]||{label:e.cat,src:''};
+    return `
+    <div class="fault-card" id="ec${e._i}">
+      <div class="fault-header" onclick="toggleErr(${e._i})">
+        <span class="fault-cat-badge cat-mec">${info.label}</span>
+        <span class="fault-title">${e.code}</span>
+        <span class="chevron">▾</span>
+      </div>
+      <div class="fault-body">
+        <div class="fault-section">
+          <div class="fault-section-title">Descripción oficial</div>
+          <p style="color:var(--t2)">${e.desc}</p>
+        </div>
+        ${e.fix?`<div class="fault-quick"><div class="fault-quick-title">🔧 Qué revisar</div><p>${e.fix}</p></div>`:''}
+        <div style="margin-top:10px;font-size:11px;color:var(--t3)">📘 Fuente: ${info.src}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
 function askAbout(id) {
   const allFaults=[...FAULTS,...customFaults];
   const f=allFaults.find(x=>String(x.id)===String(id));
