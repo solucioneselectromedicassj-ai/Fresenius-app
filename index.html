@@ -1709,6 +1709,14 @@ function matchesQuery(haystack, query){
   if(!tokens.length) return true;
   return tokens.every(t=>h.includes(t));
 }
+// Si la búsqueda es SOLO un código tipo "A20" (sin otras palabras), lo
+// devuelve normalizado ("a20"); si no, null. Sirve para priorizar el
+// alias de pantalla en vez de buscar ese texto en cualquier lado (que
+// también matchearía referencias de placa internas como "X633L/A20").
+function bareAlarmCode(query){
+  const t=normTxt(query).replace(/\s+/g,'');
+  return /^a\d{1,3}$/.test(t) ? t : null;
+}
 function renderDB() {
   const q=document.getElementById('dbSearch').value;
   const cat=document.getElementById('dbCat').value;
@@ -2090,18 +2098,26 @@ const OFFICIAL_ERRORS = [
 {cat:'t1',code:'F32 ONLINE plus',desc:'Válvula(s) ONL1, 2 o 3 cerradas y/o V24 abierta o puerto 1 o 2 abiertos durante la fase de enjuague (según acople electrónico).',fix:'Falla en el control de válvulas; el operador abrió los puertos demasiado pronto.'}
 ];
 function toggleErr(i) { document.getElementById('ec'+i).classList.toggle('open'); }
+// En el autotest T1, varios equipos muestran el código en pantalla con
+// prefijo "A" en vez de "F" (ej. A20 = F20 pos. Pressure) — reportado por
+// técnicos de campo, el manual escrito usa siempre "F". Se calcula el
+// alias para poder buscarlo y mostrarlo, sin tocar los datos originales.
+function errAlias(e){ return e.cat==='t1' ? e.code.replace(/^F(\d)/,'A$1') : ''; }
 function renderErrList() {
   const q=document.getElementById('errSearch').value||'';
   const cat=document.getElementById('errCat').value;
+  const bareCode=bareAlarmCode(q);
   const filtered=OFFICIAL_ERRORS.map((e,i)=>({...e,_i:i})).filter(e=>{
     if(cat&&e.cat!==cat) return false;
     if(!q) return true;
-    return matchesQuery(e.code+' '+e.desc+' '+(e.fix||''), q);
+    if(bareCode) return normTxt(errAlias(e)).startsWith(bareCode+' ');
+    return matchesQuery(e.code+' '+errAlias(e)+' '+e.desc+' '+(e.fix||''), q);
   });
   document.getElementById('errCount').textContent=`${filtered.length} de ${OFFICIAL_ERRORS.length} códigos oficiales`;
   if(!filtered.length){document.getElementById('errList').innerHTML='<div class="no-results">Sin resultados.<br>Probá con otros términos.</div>';return;}
   document.getElementById('errList').innerHTML=filtered.map(e=>{
     const info=ERR_CAT_INFO[e.cat]||{label:e.cat,src:''};
+    const alias=errAlias(e);
     return `
     <div class="fault-card" id="ec${e._i}">
       <div class="fault-header" onclick="toggleErr(${e._i})">
@@ -2110,6 +2126,7 @@ function renderErrList() {
         <span class="chevron">▾</span>
       </div>
       <div class="fault-body">
+        ${alias?`<div style="font-size:11px;color:var(--purple);font-weight:600;margin-top:4px">🖥️ En pantalla puede aparecer como: ${alias} <span style="font-weight:400;color:var(--t3)">(reportado por técnicos de campo)</span></div>`:''}
         <div class="fault-section">
           <div class="fault-section-title">Descripción oficial</div>
           <p style="color:var(--t2)">${e.desc}</p>
@@ -2132,7 +2149,8 @@ function homeSearch() {
   grid.style.display='none';
   resultsEl.style.display='block';
 
-  const errMatches=OFFICIAL_ERRORS.map((e,i)=>({...e,_i:i})).filter(e=>matchesQuery(e.code+' '+e.desc+' '+(e.fix||''), q)).slice(0,6);
+  const bareCode=bareAlarmCode(q);
+  const errMatches=OFFICIAL_ERRORS.map((e,i)=>({...e,_i:i})).filter(e=>bareCode?normTxt(errAlias(e)).startsWith(bareCode+' '):matchesQuery(e.code+' '+errAlias(e)+' '+e.desc+' '+(e.fix||''), q)).slice(0,6);
   const allFaults=[...FAULTS,...customFaults];
   const dbMatches=allFaults.filter(f=>matchesQuery(f.titulo+' '+f.sintomas+' '+f.keywords+' '+(f.causas||[]).join(' '), q)).slice(0,6);
   const hasLocal=errMatches.length||dbMatches.length;
@@ -2145,7 +2163,7 @@ function homeSearch() {
   }
   if(errMatches.length){
     html+=`<div class="search-group"><div class="search-group-title">📘 Manual técnico oficial (${errMatches.length})</div>`;
-    html+=errMatches.map(e=>`<button class="search-item" onclick="goToErr(${e._i})"><div class="search-item-title">${e.code}</div><div class="search-item-sub">${e.desc}</div></button>`).join('');
+    html+=errMatches.map(e=>`<button class="search-item" onclick="goToErr(${e._i})"><div class="search-item-title">${e.code}${errAlias(e)?` <span style="color:var(--purple);font-weight:400">(pantalla: ${errAlias(e)})</span>`:''}</div><div class="search-item-sub">${e.desc}</div></button>`).join('');
     html+=`</div>`;
   }
   if(!hasLocal) html+=`<div class="search-empty-hint">Sin coincidencias en el Manual ni en la Base de fallas.</div>`;
